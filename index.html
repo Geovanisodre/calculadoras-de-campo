@@ -106,6 +106,7 @@ const CALCS = [
        out.push(['— Conferência —','','',0],['Extensão real',Lr,'m',1],['Espessura real',er,'cm',2,1],['Desvio x projeto',(dv>0?'+':'')+F(dv,1),'%',1,1],['Situação',sit,'',0,1],[dt>0?'Massa a mais':'Massa a menos',Math.abs(dt),'t',2],['Diferença na estaca final',(Lr-L>0?'+':'')+F(Lr-L,1),'m',1],['Ajustar mesa para',v.e*(1+v.emp/100)*v.e/er,'cm solto',1]);}
      else out.push(['Conferência','Estaca final antes do início','',0]);}
    return out;}},
+ {id:'espessura', nome:'Espessura', special:true},
  {id:'rapida', nome:'Rápida', special:true},
  {id:'fresagem', nome:'Fresagem', titulo:'Fresagem a frio', d:'Volume fresado, empolado e viagens de bota-fora.',
   f:[['L','Extensão (m)',1500],['B','Largura (m)',7],['e','Espessura (cm)',3],['emp','Empolamento (%)',30],['cap','Caçamba (m³)',12],['dens','Dens. fresado (t/m³)',2.2]],
@@ -185,7 +186,7 @@ function show(id){
   const c=CALCS.find(x=>x.id===id)||CALCS[1];
   [...tabs.children].forEach(b=>b.classList.toggle('on',b.dataset.id===c.id));
   store._tab=c.id; save();
-  if(c.special) return c.id==='rapida'?rapida():controle();
+  if(c.special) return c.id==='rapida'?rapida():c.id==='espessura'?espessura():controle();
   const vals=store[c.id]||{};
   app.innerHTML=`<div class="card"><h2>${c.titulo}</h2><p class="d">${c.d}</p>
    <div class="grid">${c.f.map(([k,lab,def,tp])=>tp==='txt'?`<label class="full">${lab}<input data-k="${k}" data-txt="1" value="${String(vals[k]??def).replace(/"/g,'&quot;')}"></label>`:`<label>${lab}<input inputmode="decimal" data-k="${k}" value="${(vals[k]??String(def)).toString().replace('.',',')}"></label>`).join('')}</div>
@@ -224,6 +225,88 @@ function rapida(){
   run();drawH();
 }
 
+
+// ---------- ESPESSURA POR CAMINHÃO (em metros) ----------
+const ESP_DEF={t:'45',B:'3,5',e:'8',dens:'2,4',tol:'10',emp:'20',p0:'0'};
+const espNovo=()=>({cfg:{...ESP_DEF},cam:[{},{},{}]});
+
+// Cada caminhão começa onde o anterior terminou (medido; se não medido, previsto).
+function calcEsp(d){
+  const c={}; Object.keys(ESP_DEF).forEach(k=>c[k]=P(d.cfg[k]));
+  let pos=Number.isFinite(c.p0)?c.p0:0, estimado=false;
+  const cam=d.cam.map(x=>{
+    const t=String(x.t||'').trim()?P(x.t):c.t, temIni=String(x.ini||'').trim()!=='';
+    const ini=temIni?P(x.ini):pos, iniEst=!temIni&&estimado;
+    const prev=t>0&&c.B>0&&c.e>0&&c.dens>0?t/(c.dens*c.e/100*c.B):NaN;
+    const m=P(x.m), L=m>0?m:NaN;
+    const er=t/(c.dens*c.B*L)*100, dev=(er/c.e-1)*100;
+    const fim=ini+(Number.isFinite(L)?L:prev);
+    if(Number.isFinite(fim)){pos=fim; estimado=iniEst||!Number.isFinite(L);}
+    return {t,ini,iniEst,prev,L,er,dev,fim,dif:L-prev,ok:Math.abs(dev)<=c.tol+1e-9,mesa:(c.e-er)*(1+c.emp/100)};
+  });
+  const f=cam.filter(k=>Number.isFinite(k.er));
+  const T=f.reduce((a,k)=>a+k.t,0), L=f.reduce((a,k)=>a+k.L,0), Lp=f.reduce((a,k)=>a+k.prev,0);
+  const er=T/(c.dens*c.B*L)*100;
+  return {c,cam,tot:{n:f.length,T,L,Lp,dif:L-Lp,er,dev:(er/c.e-1)*100}};
+}
+const sinal=(n,d)=>(n>0?'+':n<0?'−':'')+F(Math.abs(n),d);
+const espSit=(k,tol)=>Math.abs(k.dev)<=tol+1e-9?'✓ Dentro da tolerância':k.dev>0?'▲ Muito GROSSA':'▼ Muito FINA';
+
+function espessura(){
+  const d=store.esp=store.esp||espNovo();
+  const campo=(k,l)=>`<label>${l}<input inputmode="decimal" data-g="${k}" value="${esc(d.cfg[k])}"></label>`;
+  app.innerHTML=`<div class="card"><h2>Espessura por caminhão</h2>
+   <p class="d">Compare quantos metros cada caminhão deveria render com o que rendeu de verdade, medido em campo.</p>
+   <div class="grid">${campo('t','Carga do caminhão (t)')}${campo('B','Largura da pista (m)')}${campo('e','Espessura de projeto (cm)')}${campo('p0','Ponto inicial (m)')}</div>
+   <details><summary>Densidade, tolerância e empolamento</summary><div class="grid" style="margin-top:10px">${campo('dens','Densidade compactada (t/m³)')}${campo('tol','Tolerância (±%)')}${campo('emp','Empolamento (%)')}</div></details>
+   <div class="sec">${d.cam.map((x,i)=>`<div class="load"><div class="top"><b>Caminhão ${i+1}</b><span id="pos${i}"></span></div>
+     <div class="grid" style="margin-top:8px">
+      <label>Toneladas<input inputmode="decimal" data-i="${i}" data-f="t" value="${esc(x.t||'')}"></label>
+      <label>Saiu no ponto (m)<input inputmode="decimal" data-i="${i}" data-f="ini" value="${esc(x.ini||'')}"></label>
+      <label class="full">Rendeu quantos metros? (medido)<input inputmode="decimal" data-i="${i}" data-f="m" value="${esc(x.m||'')}" placeholder="medir em campo"></label>
+     </div><div class="res" id="r${i}"></div></div>`).join('')}</div>
+   <button class="btn" id="add">+ Caminhão</button>
+   ${d.cam.length>1?'<button class="btn sec2" id="rem">Remover último</button>':''}
+   <div class="sec"><h3>Total dos caminhões medidos</h3><div class="res" id="tot"></div></div>
+   <div class="tools"><button id="cp">Copiar resultado</button><button id="rs">Limpar tudo</button></div>
+   <div class="note">Em branco, as toneladas usam a carga padrão e o ponto de saída é onde o caminhão anterior terminou. Massa que fica no silo ou no caracol da vibro altera o rendimento de um caminhão isolado; antes de mexer na mesa, confira com a espessura medida e com o total.</div>
+  </div>`;
+  const linha=(k,v,hl,cor)=>`<div class="row${hl?' hl':''}"><span class="k">${k}</span><span class="v"${cor?` style="color:${cor}"`:''}>${v}</span></div>`;
+  const cor=ok=>ok?'#2e8b57':'#d0443a';
+  const run=()=>{
+    save();
+    const r=calcEsp(d), c=r.c;
+    r.cam.forEach((k,i)=>{
+      const q=s=>app.querySelector(`[data-i="${i}"][data-f="${s}"]`);
+      q('t').placeholder=d.cfg.t; q('ini').placeholder=F(k.ini,2);
+      document.getElementById('pos'+i).textContent=Number.isFinite(k.fim)?`${F(k.ini,1)} → ${F(k.fim,1)} m${Number.isFinite(k.L)&&!k.iniEst?'':' (prev.)'}`:'';
+      let h=linha('Deveria render',F(k.prev,2)+' m',true);
+      if(Number.isFinite(k.er)) h+=linha(k.dif<0?'Perdeu':'Rendeu a mais',F(Math.abs(k.dif),2)+' m')
+        +linha('Espessura real',F(k.er,2)+' cm',true,cor(k.ok))
+        +linha('Diferença p/ projeto',sinal(k.er-c.e,2)+' cm ('+sinal(k.dev,1)+'%)')
+        +linha('Situação',espSit(k,c.tol),false,cor(k.ok))
+        +(k.ok?'':linha(k.mesa<0?'Baixar a mesa (solto) ≈':'Subir a mesa (solto) ≈',F(Math.abs(k.mesa),1)+' cm'));
+      document.getElementById('r'+i).innerHTML=h;
+    });
+    const s=r.tot;
+    document.getElementById('tot').innerHTML=s.n&&Number.isFinite(s.er)
+      ?linha('Caminhões / massa',s.n+' · '+F(s.T,2)+' t')+linha('Deveria render',F(s.Lp,2)+' m')+linha('Rendeu',F(s.L,2)+' m')+linha('Diferença',sinal(s.dif,2)+' m')
+        +linha('Espessura média',F(s.er,2)+' cm',true,cor(Math.abs(s.dev)<=c.tol+1e-9))+linha('Situação',espSit(s,c.tol),false,cor(Math.abs(s.dev)<=c.tol+1e-9))
+      :'<div class="note" style="margin:8px 0">Preencha os metros rendidos de pelo menos um caminhão.</div>';
+    app._txt=`Espessura por caminhão — largura ${d.cfg.B} m · projeto ${d.cfg.e} cm · densidade ${d.cfg.dens} t/m³\n`
+      +r.cam.map((k,i)=>`Caminhão ${i+1}: ${F(k.t,2)} t · saiu em ${F(k.ini,2)} m · previsto ${F(k.prev,2)} m`+(Number.isFinite(k.er)?` · rendeu ${F(k.L,2)} m · ${F(k.er,2)} cm (${sinal(k.dev,1)}%) · ${espSit(k,c.tol)}`:' · não medido')).join('\n')
+      +(s.n&&Number.isFinite(s.er)?`\n—\nTotal medido: ${F(s.T,2)} t · previsto ${F(s.Lp,2)} m · rendeu ${F(s.L,2)} m · média ${F(s.er,2)} cm`:'');
+  };
+  app.querySelectorAll('input').forEach(i=>{
+    i.addEventListener('input',()=>{if(i.dataset.g)d.cfg[i.dataset.g]=i.value;else d.cam[i.dataset.i][i.dataset.f]=i.value;run()});
+    i.addEventListener('focus',()=>i.select());
+  });
+  document.getElementById('add').onclick=()=>{d.cam.push({});save();espessura()};
+  const rem=document.getElementById('rem'); if(rem) rem.onclick=()=>{const u=d.cam[d.cam.length-1]; if((u.t||u.ini||u.m)&&!confirm('Remover o último caminhão e os dados dele?'))return; d.cam.pop();save();espessura()};
+  document.getElementById('cp').onclick=async()=>{try{await navigator.clipboard.writeText(app._txt);toast('Copiado')}catch(e){toast('Não foi possível copiar')}};
+  document.getElementById('rs').onclick=()=>{if(!confirm('Apagar os dados desta calculadora?'))return; delete store.esp;save();espessura()};
+  run();
+}
 
 // ---------- CONTROLE DE CARGAS ----------
 const CFG_DEF={B:3.5,e:8,dens:2.4,tol:10,tmin:140,tmax:177,emp:20,de:20};
