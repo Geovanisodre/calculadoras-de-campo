@@ -97,7 +97,7 @@ const up = n => Number.isFinite(n) ? Math.ceil(n-1e-9) : NaN;
 const CALCS = [
  {id:'controle', nome:'Controle CBUQ', special:true},
  {id:'carga', nome:'Rende carga', titulo:'Quanto rende a carga', d:'Caminhão chegou na vibro: quantos metros ele faz na espessura de projeto e em que estaca termina.',
-  f:[['t','Toneladas da nota',14],['B','Largura (m)',3.5],['e','Espessura compactada (cm)',8],['dens','Densidade compactada (t/m³)',2.4],['emp','Empolamento lançamento (%)',20],['est','Estaca início',10],['m','+ metros',0],['ef','Estaca onde terminou (opc.)',''],['mf','+ metros',''],['de','Dist. entre estacas (m)',20],['tol','Tolerância (±%)',10]],
+  f:[['t','Toneladas da nota',14],['B','Largura (m)',3.5],['e','Espessura compactada (cm)',8],['dens','Densidade compactada (t/m³)',2.4],['emp','Empolamento lançamento (%)',20],['est','Estaca início',10],['m','+ metros',0],['ef','Estaca onde terminou (opc.)',''],['mf','+ metros',''],['de','Dist. entre estacas (m)',20],['tol','Tolerância (±%)',3]],
   c:v=>{const A=v.t/(v.dens*v.e/100), L=A/v.B, p=v.est*v.de+v.m+L;
    const out=[['Rende',L,'m',1,1],['Termina na estaca',estFmt(p,v.de),'',0,1],['Área coberta',A,'m²',1],['Espessura solta na mesa',v.e*(1+v.emp/100),'cm',1,1],['Taxa',v.t*1000/A,'kg/m²',0]];
    if(Number.isFinite(v.ef)){const pr=v.ef*v.de+(Number.isFinite(v.mf)?v.mf:0), Lr=pr-(v.est*v.de+v.m);
@@ -118,7 +118,7 @@ const CALCS = [
   c:v=>{const A=v.L*v.B, V=A*v.e/100, M=V*v.dens, Mp=M*(1+v.perda/100);
    return [['Área',A,'m²',1],['Volume',V,'m³'],['Massa teórica',M,'t'],['Massa c/ perda',Mp,'t',2,1],['Cargas',up(Mp/v.cap),'un',0,1],['Consumo por m',Mp/v.L,'t/m']];}},
  {id:'confere', nome:'Confere CBUQ', titulo:'CBUQ recebido x projeto', d:'Soma os romaneios e compara com o volume de projeto (pista + acostamento com espessuras diferentes).',
-  f:[['A1','Área pista de rolamento (m²)',3650.87],['e1','Espessura pista (cm)',8],['A2','Área acostamento (m²)',1749.91],['e2','Espessura acostamento (cm)',5],['dens','Densidade compactada (t/m³)',2.4],['lst','Toneladas recebidas (romaneios) — separe por ;',"230,68; 392,71; 298,69",'txt'],['tol','Tolerância (±%)',5]],
+  f:[['A1','Área pista de rolamento (m²)',3650.87],['e1','Espessura pista (cm)',8],['A2','Área acostamento (m²)',1749.91],['e2','Espessura acostamento (cm)',5],['dens','Densidade compactada (t/m³)',2.4],['lst','Toneladas recebidas (romaneios) — separe por ;',"230,68; 392,71; 298,69",'txt'],['tol','Tolerância (±%)',3]],
   c:v=>{const ts=String(v.lst).split(/[;\n\/]+|\s+(?=\d)/).map(x=>P(x)).filter(Number.isFinite), T=ts.reduce((a,b)=>a+b,0);
    const A1=v.A1||0, A2=v.A2||0, V1=A1*v.e1/100, V2=A2*(v.e2||0)/100, V=V1+V2, A=A1+A2, M=V*v.dens, d=T-M, dp=M>0?d/M*100:NaN, Vr=T/v.dens;
    const sit=!Number.isFinite(dp)?'—':Math.abs(dp)<=v.tol?'✓ Dentro da tolerância':(dp>0?'▲ Massa a MAIS':'▼ Massa a MENOS');
@@ -180,6 +180,9 @@ const KEY='calcCampo.v1';
 let store={}; try{store=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){}};
 
+if(!store._tol3){ ['carga','confere'].forEach(k=>{if(store[k])store[k].tol='3'}); if(store.esp)store.esp.cfg.tol='3'; store._tol3=1; save();
+  try{const l=JSON.parse(localStorage.getItem('calcCampo.cbuq')||'null'); if(l&&l.cfg){l.cfg.tol=3;localStorage.setItem('calcCampo.cbuq',JSON.stringify(l))}}catch(e){} }
+
 const tabs=document.getElementById('tabs'), app=document.getElementById('app');
 function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('on');setTimeout(()=>el.classList.remove('on'),1200)}
 
@@ -228,7 +231,7 @@ function rapida(){
 
 
 // ---------- ESPESSURA POR CAMINHÃO (em metros) ----------
-const ESP_DEF={t:'45',B:'3,5',e:'8',dens:'2,4',tol:'10',emp:'20',p0:'0'};
+const ESP_DEF={t:'45',B:'3,5',e:'8',dens:'2,4',tol:'3',emp:'20',p0:'0'};
 const espNovo=()=>({cfg:{...ESP_DEF},cam:[{},{},{}]});
 
 // Cada caminhão começa onde o anterior terminou (medido; se não medido, previsto).
@@ -310,7 +313,7 @@ function espessura(){
 }
 
 // ---------- LARGURA VARIÁVEL (trechos entre larguras medidas) ----------
-const trNovo=()=>({cfg:{e:'8',dens:'2,4'},pts:[{B:'1,80'},{B:'2,70',d:''},{B:'3,10',d:''}],cam:[{}]});
+const trNovo=()=>({cfg:{e:'8',dens:'2,4',tol:'3'},pts:[{B:'1,80'},{B:'2,70',d:''},{B:'3,10',d:''}],cam:[{}]});
 
 // Trechos até o primeiro ponto incompleto. Largura varia em linha reta entre dois pontos.
 function calcTr(d){
@@ -344,7 +347,7 @@ function trechos(){
   const inp=(attr,val,ph)=>`<input inputmode="decimal" ${attr} value="${esc(val||'')}"${ph?` placeholder="${ph}"`:''}>`;
   app.innerHTML=`<div class="card"><h2>Pista com largura variável</h2>
    <p class="d">Marque cada ponto onde a largura muda, com a distância até o ponto anterior. A conta vai trecho por trecho e mostra até onde cada caminhão chega.</p>
-   <div class="grid"><label>Espessura compactada (cm)${inp('data-g="e"',d.cfg.e)}</label><label>Densidade compactada (t/m³)${inp('data-g="dens"',d.cfg.dens)}</label></div>
+   <div class="grid"><label>Espessura compactada (cm)${inp('data-g="e"',d.cfg.e)}</label><label>Densidade compactada (t/m³)${inp('data-g="dens"',d.cfg.dens)}</label><label class="full">Tolerância espessura (±%)${inp('data-g="tol"',d.cfg.tol??'3')}</label></div>
 
    <div class="sec"><h3>Larguras medidas</h3>
     ${d.pts.map((p,i)=>`<div class="load"><div class="top"><b>Ponto ${i+1}${i?'':' (início, 0 m)'}</b><span id="px${i}"></span></div>
@@ -372,7 +375,7 @@ function trechos(){
   const linha=(k,v,hl,cor)=>`<div class="row${hl?' hl':''}"><span class="k">${k}</span><span class="v"${cor?` style="color:${cor}"`:''}>${v}</span></div>`;
   const run=()=>{
     save();
-    const r=calcTr(d);
+    const r=calcTr(d), tol=Number.isFinite(P(d.cfg.tol??'3'))?P(d.cfg.tol??'3'):3;
     d.pts.forEach((p,i)=>{
       const s=i?r.seg[i-1]:null;
       document.getElementById('px'+i).textContent=s?`em ${F(s.x0+s.L,2)} m`:'';
@@ -392,7 +395,8 @@ function trechos(){
         if(Number.isFinite(k.fimPrev)) h+=linha('Deve chegar até',F(k.fimPrev,2)+' m',true)+linha('Rende',F(k.fimPrev-k.ini,2)+' m');
         else h+=linha('Passa do último ponto',F(r.L,2)+' m',true)+linha('Sobra',F(k.sobraT,2)+' t · '+F(k.sobraA,2)+' m²');
         if(k.medido){const dev=(k.er/r.e-1)*100;
-          h+=linha('Área real',F(k.aReal,2)+' m²')+linha('Espessura real',F(k.er,2)+' cm',true,Math.abs(dev)<=10+1e-9?'#2e8b57':'#d0443a')+linha('Desvio x projeto',sinal(dev,1)+'%');}
+          h+=linha('Área real',F(k.aReal,2)+' m²')+linha('Espessura real',F(k.er,2)+' cm',true,Math.abs(dev)<=tol+1e-9?'#2e8b57':'#d0443a')+linha('Desvio x projeto',sinal(dev,1)+'%')
+          +linha('Situação',Math.abs(dev)<=tol+1e-9?'✓ Dentro de ±'+F(tol,1)+'%':dev>0?'▲ Muito GROSSA':'▼ Muito FINA',false,Math.abs(dev)<=tol+1e-9?'#2e8b57':'#d0443a');}
         if(k.foraMed) h+=`<div class="note" style="margin:8px 0">“Chegou até” deve ficar entre ${F(k.ini,2)} e ${F(r.L,2)} m.</div>`;
         txt.push(`Caminhão ${i+1}: ${F(k.t,2)} t · saiu em ${F(k.ini,2)} m · `+(Number.isFinite(k.fimPrev)?`previsto até ${F(k.fimPrev,2)} m`:`passa do fim, sobra ${F(k.sobraT,2)} t`)+(k.medido?` · chegou ${F(P(d.cam[i].m),2)} m · ${F(k.er,2)} cm`:''));
       }
@@ -422,7 +426,7 @@ function trechos(){
 }
 
 // ---------- CONTROLE DE CARGAS ----------
-const CFG_DEF={B:3.5,e:8,dens:2.4,tol:10,tmin:140,tmax:177,emp:20,de:20};
+const CFG_DEF={B:3.5,e:8,dens:2.4,tol:3,tmin:140,tmax:177,emp:20,de:20};
 let C={cfg:{...CFG_DEF},cargas:{}}, DBX=null, ctlDay=null, editId=null, delArm=null, migrated=false;
 try{const l=JSON.parse(localStorage.getItem('calcCampo.cbuq')||'null'); if(l){C.cfg={...CFG_DEF,...l.cfg};C.cargas=l.cargas||{};}}catch(e){}
 const saveLocal=()=>{try{localStorage.setItem('calcCampo.cbuq',JSON.stringify(C))}catch(e){}};
