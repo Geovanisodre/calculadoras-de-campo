@@ -344,7 +344,16 @@ function calcTr(d){
   return {e,tol,cam,tot:{n:f.length,T,A,L,er,dev,ok:Math.abs(dev)<=tol+1e-9,nec:A*e/100*dens}};
 }
 
+// rodada de 03/12 (3 caminhões); a largura aos 62 m (2,76) é calculada, não medida
+function semeiaRodada(){
+  if(store._rodada1) return; store._rodada1=1;
+  const temDados=store.tr2&&store.tr2.cam.some(c=>c.t||c.w0||c.pts.some(p=>p.B||p.d));
+  if(!temDados) store.tr2={...trNovo(),cam:[{t:'34,86',w0:'1,80',pts:[{d:'62',B:'2,76'}]},{t:'32,36',pts:[{d:'54',B:'3,60'}]},{t:'34,30',pts:[{d:'62',B:'3,50'}]}]};
+  save();
+}
+
 function trechos(){
+  semeiaRodada();
   const d=store.tr2=store.tr2||trNovo();
   const inp=(attr,val,ph)=>`<input inputmode="decimal" ${attr} value="${esc(val||'')}"${ph?` placeholder="${ph}"`:''}>`;
   app.innerHTML=`<div class="card"><h2>Largura variável por caminhão</h2>
