@@ -312,128 +312,97 @@ function espessura(){
   run();
 }
 
-// ---------- LARGURA VARIÁVEL (trechos entre larguras medidas) ----------
-const trNovo=()=>({cfg:{e:'8',dens:'2,4',tol:'3'},pts:[{B:'1,80'},{B:'2,70',d:''},{B:'3,10',d:''}],cam:[{}]});
+// ---------- LARGURA VARIÁVEL (por caminhão) ----------
+const trNovo=()=>({cfg:{e:'8',dens:'2,4',tol:'3'},cam:[{pts:[{}]}]});
+const cheio=v=>String(v||'').trim()!=='';
 
-// Trechos até o primeiro ponto incompleto. Largura varia em linha reta entre dois pontos.
+// Cada caminhão: largura inicial + marcações {d: metros desde a marcação anterior, B: largura ali}.
+// A última marcação é o fim do caminhão. Largura inicial em branco = final do anterior.
 function calcTr(d){
-  const e=P(d.cfg.e), dens=P(d.cfg.dens), kgm2=dens*e/100; // t/m²
-  const seg=[]; let x=0, A=0;
-  const usados=d.pts.map((p,i)=>i).filter(i=>i===0||String(d.pts[i].B||'').trim()||String(d.pts[i].d||'').trim());
-  for(let n=1;n<usados.length;n++){
-    const i=usados[n], w0=P(d.pts[usados[n-1]].B), w1=P(d.pts[i].B), L=P(d.pts[i].d);
-    if(!(w0>0&&w1>0&&L>0)) break;
-    const a=(w0+w1)/2*L; seg.push({i,de:usados[n-1],w0,w1,L,x0:x,A0:A,A:a,t:a*kgm2}); x+=L; A+=a;
-  }
-  const areaAte=m=>{let a=0; for(const s of seg){const l=Math.min(Math.max(m-s.x0,0),s.L); a+=s.w0*l+(s.w1-s.w0)/(2*s.L)*l*l;} return a;};
-  const pontoDaArea=a=>{ for(const s of seg){ if(a<=s.A0+s.A+1e-9){const r=Math.max(a-s.A0,0), k=(s.w1-s.w0)/s.L, l=r>0?2*r/(s.w0+Math.sqrt(Math.max(s.w0*s.w0+2*k*r,0))):0; return s.x0+l;} } return NaN; };
-  let pos=0;
+  const e=P(d.cfg.e), dens=P(d.cfg.dens), tol=Number.isFinite(P(d.cfg.tol))?P(d.cfg.tol):3;
+  let pos=0, wAnt=NaN, posOk=true;
   const cam=d.cam.map(c=>{
-    const t=P(c.t), m=P(c.m);
-    if(!(t>0&&kgm2>0&&seg.length&&Number.isFinite(pos))) return {t,vazio:true};
-    const ini=pos, aIni=areaAte(ini), aCam=t/kgm2, fimPrev=pontoDaArea(aIni+aCam);
-    const sobraA=Math.max(aIni+aCam-A,0);
-    const medido=Number.isFinite(m)&&m>ini&&m<=x+1e-9;
-    const aReal=medido?areaAte(m)-aIni:NaN, er=medido?t/(dens*aReal)*100:NaN;
-    const fim=medido?m:fimPrev;
-    pos=Number.isFinite(fim)?fim:NaN; // passou do último ponto: não dá para encadear
-    return {t,ini,aCam,fimPrev,sobraA,sobraT:sobraA*kgm2,medido,aReal,er,foraMed:Number.isFinite(m)&&!medido};
+    const t=P(c.t), w0=cheio(c.w0)?P(c.w0):wAnt, pts=c.pts.filter(p=>cheio(p.B)||cheio(p.d));
+    const completo=w0>0&&pts.length>0&&pts.every(p=>P(p.B)>0&&P(p.d)>0);
+    const ini=posOk?pos:NaN, herdada=wAnt;
+    if(!completo){ posOk=false; wAnt=NaN; return {t,w0,herdada,ini,completo}; }
+    let L=0, A=0, w=w0;
+    const seg=pts.map(p=>{const s={w0:w,w1:P(p.B),L:P(p.d)}; s.A=(s.w0+s.w1)/2*s.L; L+=s.L; A+=s.A; w=s.w1; return s;});
+    pos+=L; wAnt=w;
+    const r={t,w0,herdada,w1:w,ini,fim:ini+L,L,A,completo,larg:A/L,nec:A*e/100*dens};
+    if(t>0&&e>0&&dens>0){
+      r.er=t/(dens*A)*100; r.dev=(r.er/e-1)*100; r.ok=Math.abs(r.dev)<=tol+1e-9;
+      // metros que deveria render na espessura de projeto (além do fim, mantém a última largura)
+      let resta=t/(dens*e/100), m=0;
+      for(const s of seg){ if(resta<=s.A){const k=(s.w1-s.w0)/s.L; m+=2*resta/(s.w0+Math.sqrt(Math.max(s.w0*s.w0+2*k*resta,0))); resta=0; break;} resta-=s.A; m+=s.L; }
+      r.prev=m+resta/w;
+    }
+    return r;
   });
-  const T=d.cam.reduce((a,c)=>a+(P(c.t)>0?P(c.t):0),0);
-  return {faltam:usados.length-1-seg.length,prox:usados[seg.length+1],e,dens,kgm2,seg,L:x,A,t:A*kgm2,cam,T};
+  const f=cam.filter(k=>k.completo&&Number.isFinite(k.er));
+  const T=f.reduce((a,k)=>a+k.t,0), A=f.reduce((a,k)=>a+k.A,0), L=f.reduce((a,k)=>a+k.L,0), er=T/(dens*A)*100, dev=(er/e-1)*100;
+  return {e,tol,cam,tot:{n:f.length,T,A,L,er,dev,ok:Math.abs(dev)<=tol+1e-9,nec:A*e/100*dens}};
 }
 
-// insere o ponto depois dos pontos do mesmo caminhão e dos anteriores, mantendo a ordem da pista
-function inserePonto(d,c){let k=d.pts.length; while(k>0&&(d.pts[k-1].cam||0)>c)k--; d.pts.splice(k,0,c?{cam:c}:{});}
-
 function trechos(){
-  const d=store.tr=store.tr||trNovo();
+  const d=store.tr2=store.tr2||trNovo();
   const inp=(attr,val,ph)=>`<input inputmode="decimal" ${attr} value="${esc(val||'')}"${ph?` placeholder="${ph}"`:''}>`;
-  // cada caminhão a partir do 2º tem ao menos um campo de largura (p.cam = índice do caminhão)
-  d.cam.forEach((c,i)=>{ if(i&&!d.pts.some(p=>p.cam===i)) inserePonto(d,i); });
-  const campoPonto=i=>{const p=d.pts[i]; return `<div class="load"><div class="top"><b>Ponto ${i+1}${i?'':' (início, 0 m)'}</b><span id="px${i}"></span></div>
-     <div class="grid" style="margin-top:8px">
-      <label${i?'':' class="full"'}>Largura (m)${inp(`data-p="${i}" data-f="B"`,p.B)}</label>
-      ${i?`<label>Distância do ponto ${i} (m)${inp(`data-p="${i}" data-f="d"`,p.d,'medir')}</label>`:''}
-     </div><div class="st" id="s${i}"></div></div>`;};
-  const pontosDe=c=>d.pts.map((p,i)=>(p.cam||0)===c?campoPonto(i):'').join('');
-  app.innerHTML=`<div class="card"><h2>Pista com largura variável</h2>
-   <p class="d">Marque cada ponto onde a largura muda, com a distância até o ponto anterior. A conta vai trecho por trecho e mostra até onde cada caminhão chega.</p>
-   <div class="grid"><label>Espessura compactada (cm)${inp('data-g="e"',d.cfg.e)}</label><label>Densidade compactada (t/m³)${inp('data-g="dens"',d.cfg.dens)}</label><label class="full">Tolerância espessura (±%)${inp('data-g="tol"',d.cfg.tol??'3')}</label></div>
-
-   <div class="sec"><h3>Larguras medidas</h3>
-    ${pontosDe(0)}
-    <button class="btn" id="addp">+ Ponto de largura</button>
-    ${d.pts.filter(p=>!p.cam).length>2?'<button class="btn sec2" id="remp">Remover último ponto</button>':''}
-    <div class="res" id="trt"></div></div>
-
-   <div class="sec"><h3>Caminhões</h3>
-    ${d.cam.map((c,i)=>`<div class="load"><div class="top"><b>Caminhão ${i+1}</b></div>
-     ${i?`<div class="st">Larguras à frente, para este caminhão</div>${pontosDe(i)}
-     <div class="act"><button data-addp="${i}">+ Largura</button>${d.pts.filter(p=>p.cam===i).length>1?`<button class="del" data-remp="${i}">Remover largura</button>`:''}</div>`:''}
+  app.innerHTML=`<div class="card"><h2>Largura variável por caminhão</h2>
+   <p class="d">Em cada caminhão: toneladas, largura onde começou e as larguras até onde ele terminou.</p>
+   <div class="grid"><label>Espessura de projeto (cm)${inp('data-g="e"',d.cfg.e)}</label><label>Densidade (t/m³)${inp('data-g="dens"',d.cfg.dens)}</label><label class="full">Tolerância espessura (±%)${inp('data-g="tol"',d.cfg.tol)}</label></div>
+   <div class="sec">${d.cam.map((c,i)=>`<div class="load"><div class="top"><b>Caminhão ${i+1}</b><span id="pos${i}"></span></div>
      <div class="grid" style="margin-top:8px">
       <label>Toneladas${inp(`data-c="${i}" data-f="t"`,c.t,'nota')}</label>
-      <label>Chegou até (m) — opc.${inp(`data-c="${i}" data-f="m"`,c.m,'medido')}</label>
-     </div><div class="res" id="c${i}"></div></div>`).join('')}
-    <button class="btn" id="addc">+ Caminhão</button>
-    ${d.cam.length>1?'<button class="btn sec2" id="remc">Remover último caminhão</button>':''}
-    <div class="res" id="saldo"></div></div>
-
+      <label>Largura inicial (m)${inp(`data-c="${i}" data-f="w0"`,c.w0)}</label>
+      ${c.pts.map((p,j)=>`<label>Andou (m)${inp(`data-c="${i}" data-p="${j}" data-f="d"`,p.d,'metros')}</label><label>Largura ali (m)${inp(`data-c="${i}" data-p="${j}" data-f="B"`,p.B)}</label>`).join('')}
+     </div>
+     <div class="act"><button data-add="${i}">+ Largura</button>${c.pts.length>1?`<button class="del" data-rem="${i}">Remover largura</button>`:''}</div>
+     <div class="res" id="c${i}"></div></div>`).join('')}</div>
+   <button class="btn" id="addc">+ Caminhão</button>
+   ${d.cam.length>1?'<button class="btn sec2" id="remc">Remover último caminhão</button>':''}
+   <div class="sec"><h3>Total</h3><div class="res" id="tot"></div></div>
    <div class="tools"><button id="cp">Copiar resultado</button><button id="rs">Limpar tudo</button></div>
-   <div class="note">Os metros são contados a partir do ponto 1. Preencha “Chegou até” com o que mediu em campo: aparece a espessura real e o próximo caminhão começa dali.</div>
+   <div class="note">“Andou” são os metros desde a marcação anterior. A última linha de cada caminhão é onde ele terminou. Largura inicial em branco usa a largura final do caminhão anterior.</div>
   </div>`;
   const linha=(k,v,hl,cor)=>`<div class="row${hl?' hl':''}"><span class="k">${k}</span><span class="v"${cor?` style="color:${cor}"`:''}>${v}</span></div>`;
+  const cor=ok=>ok?'#2e8b57':'#d0443a';
+  const sit=(k,tol)=>k.ok?'✓ Dentro de ±'+F(tol,1)+'%':k.dev>0?'▲ Muito GROSSA':'▼ Muito FINA';
   const run=()=>{
     save();
-    const r=calcTr(d), tol=Number.isFinite(P(d.cfg.tol??'3'))?P(d.cfg.tol??'3'):3;
-    d.pts.forEach((p,i)=>{
-      const s=r.seg.find(q=>q.i===i);
-      document.getElementById('px'+i).textContent=s?`em ${F(s.x0+s.L,2)} m`:'';
-      document.getElementById('s'+i).textContent=s?`Trecho ${s.de+1} → ${i+1}: ${F(s.A,2)} m² · ${F(s.t,2)} t`:'';
-    });
-    document.getElementById('trt').innerHTML=r.seg.length
-      ?linha('Extensão',F(r.L,2)+' m')+linha('Área total',F(r.A,2)+' m²',true)+linha('Massa necessária',F(r.t,2)+' t',true)
-        +(r.faltam?`<div class="note" style="margin:8px 0">Atenção: complete o ponto ${r.prox+1}; a soma parou antes dele.</div>`:'')
-      :'<div class="note" style="margin:8px 0">Informe as larguras e a distância entre os pontos.</div>';
-    const txt=[];
+    const r=calcTr(d), txt=[];
     r.cam.forEach((k,i)=>{
+      app.querySelector(`[data-c="${i}"][data-f="w0"]`).placeholder=Number.isFinite(k.herdada)?F(k.herdada,2):'começo';
+      document.getElementById('pos'+i).textContent=k.completo&&Number.isFinite(k.fim)?`${F(k.ini,1)} → ${F(k.fim,1)} m`:'';
       let h='';
-      if(k.vazio) h=`<div class="note" style="margin:8px 0">${!(k.t>0)?'Informe as toneladas.':!r.seg.length?'Faltam as distâncias entre os pontos.':'O caminhão anterior passou do último ponto. Adicione mais um ponto de largura.'}</div>`;
+      if(!k.completo) h='<div class="note" style="margin:8px 0">Preencha a largura inicial e cada linha de “andou” + largura.</div>';
       else{
-        h=linha('Cobre',F(k.aCam,2)+' m²')+linha('Começa em',F(k.ini,2)+' m');
-        if(Number.isFinite(k.fimPrev)) h+=linha('Deve chegar até',F(k.fimPrev,2)+' m',true)+linha('Rende',F(k.fimPrev-k.ini,2)+' m');
-        else h+=linha('Passa do último ponto',F(r.L,2)+' m',true)+linha('Sobra',F(k.sobraT,2)+' t · '+F(k.sobraA,2)+' m²');
-        if(k.medido){const dev=(k.er/r.e-1)*100;
-          h+=linha('Área real',F(k.aReal,2)+' m²')+linha('Espessura real',F(k.er,2)+' cm',true,Math.abs(dev)<=tol+1e-9?'#2e8b57':'#d0443a')+linha('Desvio x projeto',sinal(dev,1)+'%')
-          +linha('Situação',Math.abs(dev)<=tol+1e-9?'✓ Dentro de ±'+F(tol,1)+'%':dev>0?'▲ Muito GROSSA':'▼ Muito FINA',false,Math.abs(dev)<=tol+1e-9?'#2e8b57':'#d0443a');}
-        if(k.foraMed) h+=`<div class="note" style="margin:8px 0">“Chegou até” deve ficar entre ${F(k.ini,2)} e ${F(r.L,2)} m.</div>`;
-        txt.push(`Caminhão ${i+1}: ${F(k.t,2)} t · saiu em ${F(k.ini,2)} m · `+(Number.isFinite(k.fimPrev)?`previsto até ${F(k.fimPrev,2)} m`:`passa do fim, sobra ${F(k.sobraT,2)} t`)+(k.medido?` · chegou ${F(P(d.cam[i].m),2)} m · ${F(k.er,2)} cm`:''));
+        h=linha('Rendeu',F(k.L,2)+' m')+linha('Área',F(k.A,2)+' m²')+linha('Largura média',F(k.larg,2)+' m')+linha('Precisava de',F(k.nec,2)+' t');
+        if(Number.isFinite(k.er)) h+=linha('Espessura real',F(k.er,2)+' cm',true,cor(k.ok))+linha('Desvio x projeto',sinal(k.dev,1)+'%')+linha('Situação',sit(k,r.tol),false,cor(k.ok))+linha('Deveria render',F(k.prev,2)+' m');
+        else h+='<div class="note" style="margin:8px 0">Informe as toneladas para ver a espessura.</div>';
+        txt.push(`Caminhão ${i+1}: ${Number.isFinite(k.t)?F(k.t,2)+' t · ':''}largura ${F(k.w0,2)} → ${F(k.w1,2)} m · rendeu ${F(k.L,2)} m · ${F(k.A,2)} m²`+(Number.isFinite(k.er)?` · ${F(k.er,2)} cm (${sinal(k.dev,1)}%) · ${sit(k,r.tol)}`:''));
       }
       document.getElementById('c'+i).innerHTML=h;
     });
-    const dif=r.T-r.t;
-    document.getElementById('saldo').innerHTML=r.seg.length&&r.T>0&&r.kgm2>0
-      ?linha('Massa lançada nos caminhões',F(r.T,2)+' t')+linha(dif>=0?'Sobra p/ o último ponto':'Falta p/ o último ponto',F(Math.abs(dif),2)+' t',true,dif>=0?'#2e8b57':'#d0443a')
-        +'<div class="note" style="margin:8px 0">Saldo pela espessura de projeto.</div>'
-      :'';
-    app._txt=`Largura variável — espessura ${d.cfg.e} cm · densidade ${d.cfg.dens} t/m³\n`
-      +r.seg.map((s,i)=>`Trecho ${s.de+1}→${s.i+1}: ${F(s.w0,2)} a ${F(s.w1,2)} m × ${F(s.L,2)} m = ${F(s.A,2)} m² · ${F(s.t,2)} t`).join('\n')
-      +(r.seg.length?`\nTotal: ${F(r.L,2)} m · ${F(r.A,2)} m² · ${F(r.t,2)} t`:'')+(txt.length?'\n—\n'+txt.join('\n'):'');
+    const s=r.tot;
+    const resumo=s.n&&Number.isFinite(s.er);
+    document.getElementById('tot').innerHTML=resumo
+      ?linha('Caminhões / massa',s.n+' · '+F(s.T,2)+' t')+linha('Extensão',F(s.L,2)+' m')+linha('Área',F(s.A,2)+' m²')+linha('Precisava de',F(s.nec,2)+' t')
+        +linha('Espessura média',F(s.er,2)+' cm',true,cor(s.ok))+linha('Situação',sit(s,r.tol),false,cor(s.ok))
+      :'<div class="note" style="margin:8px 0">Complete pelo menos um caminhão.</div>';
+    app._txt=`Largura variável — projeto ${d.cfg.e} cm · densidade ${d.cfg.dens} t/m³\n`+txt.join('\n')
+      +(resumo?`\n—\nTotal: ${F(s.T,2)} t · ${F(s.L,2)} m · ${F(s.A,2)} m² · média ${F(s.er,2)} cm`:'');
   };
   app.querySelectorAll('input').forEach(i=>{
-    i.addEventListener('input',()=>{const x=i.dataset; if(x.g)d.cfg[x.g]=i.value; else if(x.p!==undefined)d.pts[x.p][x.f]=i.value; else d.cam[x.c][x.f]=i.value; run()});
+    i.addEventListener('input',()=>{const x=i.dataset; if(x.g)d.cfg[x.g]=i.value; else if(x.p!==undefined)d.cam[x.c].pts[x.p][x.f]=i.value; else d.cam[x.c][x.f]=i.value; run()});
     i.addEventListener('focus',()=>i.select());
   });
   const g=id=>document.getElementById(id), redo=()=>{save();trechos()};
-  g('addp').onclick=()=>{inserePonto(d,0);redo()};
-  const tira=c=>{const i=d.pts.map(p=>p.cam||0).lastIndexOf(c), u=d.pts[i]; if((u.B||u.d)&&!confirm('Remover a largura do ponto '+(i+1)+'?'))return; d.pts.splice(i,1);redo()};
-  if(g('remp')) g('remp').onclick=()=>tira(0);
-  app.querySelectorAll('[data-addp]').forEach(b=>b.onclick=()=>{inserePonto(d,+b.dataset.addp);redo()});
-  app.querySelectorAll('[data-remp]').forEach(b=>b.onclick=()=>tira(+b.dataset.remp));
-  g('addc').onclick=()=>{d.cam.push({});redo()};
-  if(g('remc')) g('remc').onclick=()=>{const u=d.cam[d.cam.length-1]; const n=d.cam.length-1; if((u.t||u.m||d.pts.some(p=>p.cam===n&&(p.B||p.d)))&&!confirm('Remover o último caminhão e as larguras dele?'))return; d.cam.pop();d.pts=d.pts.filter(p=>p.cam!==n);redo()};
+  app.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{d.cam[b.dataset.add].pts.push({});redo()});
+  app.querySelectorAll('[data-rem]').forEach(b=>b.onclick=()=>{const l=d.cam[b.dataset.rem].pts, u=l[l.length-1]; if((u.B||u.d)&&!confirm('Remover a última largura?'))return; l.pop();redo()});
+  g('addc').onclick=()=>{d.cam.push({pts:[{}]});redo()};
+  if(g('remc')) g('remc').onclick=()=>{const u=d.cam[d.cam.length-1]; if((u.t||u.w0||u.pts.some(p=>p.B||p.d))&&!confirm('Remover o último caminhão?'))return; d.cam.pop();redo()};
   g('cp').onclick=async()=>{try{await navigator.clipboard.writeText(app._txt);toast('Copiado')}catch(e){toast('Não foi possível copiar')}};
-  g('rs').onclick=()=>{if(!confirm('Apagar os dados desta calculadora?'))return; delete store.tr;redo()};
+  g('rs').onclick=()=>{if(!confirm('Apagar os dados desta calculadora?'))return; delete store.tr2;redo()};
   run();
 }
 
