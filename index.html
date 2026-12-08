@@ -98,7 +98,7 @@ const CALCS = [
  {id:'cbuq', nome:'Toneladas e caminhões', titulo:'Toneladas e caminhões (CBUQ)', d:'Digite a pista, a espessura, a densidade da massa e a carga média: sai quanto pedir e quantos caminhões.',
   f:[['L','Metragem / extensão (m)',1500],['B','Largura da pista (m)',7],['e','Espessura compactada (cm)',8],['dens','Densidade da massa (t/m³)',2.4],['cap','Carga média por caminhão (t)',14],['perda','Perda/sobra (%)',3]],
   c:v=>{const A=v.L*v.B, V=A*v.e/100, M=V*v.dens, Mp=M*(1+v.perda/100), n=v.cap>0&&Mp>0?up(Mp/v.cap):NaN;
-   return [['Toneladas a pedir',Mp,'t',2,1],['Caminhões',n,'un',0,1],['Última carga',Mp-(n-1)*v.cap,'t',2],['Cada caminhão faz',v.cap/(v.B*v.e/100*v.dens),'m',1],['Sem a perda',M,'t',2],['Área',A,'m²',1],['Volume compactado',V,'m³'],['Consumo por metro',Mp/v.L,'t/m',3]];}},
+   return [['Toneladas a pedir',Mp,'t',2,1],['Caminhões',n,'un',0,1],['Última carga',Mp-(n-1)*v.cap,'t',2],['Cada caminhão faz',v.cap/(v.B*v.e/100*v.dens),'m',1],['Sem a perda',M,'t',2],['Área',A,'m²',1],['Volume compactado',V,'m³'],['Massa por metro de pista',v.B*v.e/100*v.dens*1000,'kg/m',0],['Taxa por m²',v.e/100*v.dens*1000,'kg/m²',0]];}},
  {id:'controle', nome:'Controle CBUQ', special:true},
  {id:'carga', nome:'Rende carga', titulo:'Quanto rende a carga', d:'Caminhão chegou na vibro: quantos metros ele faz na espessura de projeto e em que estaca termina.',
   f:[['t','Toneladas da nota',14],['B','Largura (m)',3.5],['e','Espessura compactada (cm)',8],['dens','Densidade compactada (t/m³)',2.4],['emp','Empolamento lançamento (%)',20],['est','Estaca início',10],['m','+ metros',0],['ef','Estaca onde terminou (opc.)',''],['mf','+ metros',''],['de','Dist. entre estacas (m)',20],['tol','Tolerância (±%)',3]],
