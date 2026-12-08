@@ -95,6 +95,10 @@ const estFmt=(p,de=20,m=true)=>Number.isFinite(p)?Math.floor(p/de+1e-9)+' + '+F(
 const up = n => Number.isFinite(n) ? Math.ceil(n-1e-9) : NaN;
 
 const CALCS = [
+ {id:'cbuq', nome:'Toneladas e caminhões', titulo:'Toneladas e caminhões (CBUQ)', d:'Digite a pista, a espessura, a densidade da massa e a carga média: sai quanto pedir e quantos caminhões.',
+  f:[['L','Metragem / extensão (m)',1500],['B','Largura da pista (m)',7],['e','Espessura compactada (cm)',8],['dens','Densidade da massa (t/m³)',2.4],['cap','Carga média por caminhão (t)',14],['perda','Perda/sobra (%)',3]],
+  c:v=>{const A=v.L*v.B, V=A*v.e/100, M=V*v.dens, Mp=M*(1+v.perda/100), n=v.cap>0&&Mp>0?up(Mp/v.cap):NaN;
+   return [['Toneladas a pedir',Mp,'t',2,1],['Caminhões',n,'un',0,1],['Última carga',Mp-(n-1)*v.cap,'t',2],['Cada caminhão faz',v.cap/(v.B*v.e/100*v.dens),'m',1],['Sem a perda',M,'t',2],['Área',A,'m²',1],['Volume compactado',V,'m³'],['Consumo por metro',Mp/v.L,'t/m',3]];}},
  {id:'controle', nome:'Controle CBUQ', special:true},
  {id:'carga', nome:'Rende carga', titulo:'Quanto rende a carga', d:'Caminhão chegou na vibro: quantos metros ele faz na espessura de projeto e em que estaca termina.',
   f:[['t','Toneladas da nota',14],['B','Largura (m)',3.5],['e','Espessura compactada (cm)',8],['dens','Densidade compactada (t/m³)',2.4],['emp','Empolamento lançamento (%)',20],['est','Estaca início',10],['m','+ metros',0],['ef','Estaca onde terminou (opc.)',''],['mf','+ metros',''],['de','Dist. entre estacas (m)',20],['tol','Tolerância (±%)',3]],
@@ -113,10 +117,6 @@ const CALCS = [
   f:[['L','Extensão (m)',1500],['B','Largura (m)',7],['e','Espessura (cm)',3],['emp','Empolamento (%)',30],['cap','Caçamba (m³)',12],['dens','Dens. fresado (t/m³)',2.2]],
   c:v=>{const A=v.L*v.B, V=A*v.e/100, Vs=V*(1+v.emp/100);
    return [['Área',A,'m²',1],['Volume compacto',V,'m³'],['Massa estimada',V*v.dens,'t'],['Volume solto',Vs,'m³'],['Viagens',up(Vs/v.cap),'un',0,1]];}},
- {id:'cbuq', nome:'CBUQ', titulo:'Massa asfáltica (CBUQ)', d:'Toneladas de massa e cargas de caminhão.',
-  f:[['L','Extensão (m)',1500],['B','Largura (m)',7],['e','Espessura (cm)',8],['dens','Densidade (t/m³)',2.4],['perda','Perda/sobra (%)',3],['cap','Carga caminhão (t)',14]],
-  c:v=>{const A=v.L*v.B, V=A*v.e/100, M=V*v.dens, Mp=M*(1+v.perda/100);
-   return [['Área',A,'m²',1],['Volume',V,'m³'],['Massa teórica',M,'t'],['Massa c/ perda',Mp,'t',2,1],['Cargas',up(Mp/v.cap),'un',0,1],['Consumo por m',Mp/v.L,'t/m']];}},
  {id:'confere', nome:'Confere CBUQ', titulo:'CBUQ recebido x projeto', d:'Soma os romaneios e compara com o volume de projeto (pista + acostamento com espessuras diferentes).',
   f:[['A1','Área pista de rolamento (m²)',3650.87],['e1','Espessura pista (cm)',8],['A2','Área acostamento (m²)',1749.91],['e2','Espessura acostamento (cm)',5],['dens','Densidade compactada (t/m³)',2.4],['lst','Toneladas recebidas (romaneios) — separe por ;',"230,68; 392,71; 298,69",'txt'],['tol','Tolerância (±%)',3]],
   c:v=>{const ts=String(v.lst).split(/[;\n\/]+|\s+(?=\d)/).map(x=>P(x)).filter(Number.isFinite), T=ts.reduce((a,b)=>a+b,0);
@@ -187,7 +187,7 @@ const tabs=document.getElementById('tabs'), app=document.getElementById('app');
 function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('on');setTimeout(()=>el.classList.remove('on'),1200)}
 
 function show(id){
-  const c=CALCS.find(x=>x.id===id)||CALCS[1];
+  const c=CALCS.find(x=>x.id===id)||CALCS[0];
   [...tabs.children].forEach(b=>b.classList.toggle('on',b.dataset.id===c.id));
   store._tab=c.id; save();
   if(c.special) return c.id==='trechos'?trechos():c.id==='rapida'?rapida():c.id==='espessura'?espessura():controle();
@@ -584,7 +584,7 @@ try{ navigator.storage&&navigator.storage.persist&&navigator.storage.persist(); 
 if('serviceWorker' in navigator){ window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{})); }
 
 CALCS.forEach(c=>{const b=document.createElement('button');b.textContent=c.nome;b.dataset.id=c.id;b.onclick=()=>show(c.id);tabs.appendChild(b)});
-show(store._tab||'fresagem');
+show(store._tab&&store._cbuqNovo?store._tab:'cbuq'); store._cbuqNovo=1; save();
 </script>
 </body>
 </html>
