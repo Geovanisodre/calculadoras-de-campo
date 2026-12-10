@@ -30,6 +30,7 @@ main{padding:0 12px calc(40px + env(safe-area-inset-bottom));max-width:560px;mar
 .card h2{margin:0 0 2px;font-size:17px}
 .card p.d{margin:0 0 12px;color:var(--mut);font-size:13px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.est{display:flex;gap:8px}.est input{flex:1;min-width:0}.mais{font:inherit;font-size:24px;min-width:56px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 label{display:flex;flex-direction:column;font-size:12.5px;color:var(--mut);gap:4px}
 label.full{grid-column:1/-1}
 input{font:inherit;font-size:18px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);width:100%}
@@ -92,6 +93,12 @@ const P = s => { if (s===undefined||s===null) return NaN; s=String(s).trim().rep
   if (s.includes(',')) s = s.replace(/\./g,'').replace(',', '.'); return parseFloat(s); };
 const F = (n,d=2) => !Number.isFinite(n) ? '—' : n.toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});
 const estFmt=(p,de=20,m=true)=>Number.isFinite(p)?Math.floor(p/de+1e-9)+' + '+F(p-Math.floor(p/de+1e-9)*de,2)+(m?' ('+F(p,2)+' m)':''):'—';
+// estaca digitada num campo só: "23+12" = estaca 23 + 12 m
+const estP=s=>{const p=String(s??'').split('+'); if(p.length>2) return {e:NaN,m:NaN}; const e=P(p[0]), m=(p[1]??'').trim()===''?0:P(p[1]); return {e,m};};
+const estTxt=(e,m)=>{e=String(e??'').replace('.',','); m=String(m??'').replace('.',','); return e===''||e.includes('+')||m===''||P(m)===0?e:e+'+'+m;};
+const estInput=(attr,val,lab)=>`<label class="full">${lab}<span class="est"><input inputmode="decimal" ${attr} value="${val}" placeholder="ex.: 23+12"><button type="button" class="mais" aria-label="Inserir +">+</button></span></label>`;
+function ligaMais(){app.querySelectorAll('.mais').forEach(b=>{b.onpointerdown=e=>e.preventDefault(); b.onclick=e=>{e.preventDefault(); const i=b.previousElementSibling, v=i.value.split('+')[0].trim(); if(!v){i.focus();return;} i.value=v+'+'; i.focus(); i.setSelectionRange(i.value.length,i.value.length); i.dispatchEvent(new Event('input',{bubbles:true}));};});}
+const PARES={est:'m',ef:'mf',e1:'m1',e2:'m2'}, METROS=Object.values(PARES);
 const up = n => Number.isFinite(n) ? Math.ceil(n-1e-9) : NaN;
 
 const CALCS = [
@@ -193,11 +200,13 @@ function show(id){
   if(c.special) return c.id==='trechos'?trechos():c.id==='rapida'?rapida():c.id==='espessura'?espessura():controle();
   const vals=store[c.id]||{};
   app.innerHTML=`<div class="card"><h2>${c.titulo}</h2><p class="d">${c.d}</p>
-   <div class="grid">${c.f.map(([k,lab,def,tp])=>tp==='txt'?`<label class="full">${lab}<input data-k="${k}" data-txt="1" value="${String(vals[k]??def).replace(/"/g,'&quot;')}"></label>`:`<label>${lab}<input inputmode="decimal" data-k="${k}" value="${(vals[k]??String(def)).toString().replace('.',',')}"></label>`).join('')}</div>
+   <div class="grid">${c.f.map(([k,lab,def,tp])=>{ if(METROS.includes(k)) return '';
+     if(PARES[k]) return estInput(`data-k="${k}" data-est="1"`, estTxt(vals[k]??def, String(vals[k]??'').includes('+')?'':vals[PARES[k]]??c.f.find(x=>x[0]===PARES[k])[2]), lab);
+     return tp==='txt'?`<label class="full">${lab}<input data-k="${k}" data-txt="1" value="${String(vals[k]??def).replace(/"/g,'&quot;')}"></label>`:`<label>${lab}<input inputmode="decimal" data-k="${k}" value="${(vals[k]??String(def)).toString().replace('.',',')}"></label>`;}).join('')}</div>
    <div class="res" id="res"></div>
    <div class="tools"><button id="cp">Copiar resultado</button><button id="rs">Valores padrão</button></div></div>`;
   const run=()=>{
-    const v={}; app.querySelectorAll('input[data-k]').forEach(i=>{v[i.dataset.k]=i.dataset.txt?i.value:P(i.value); (store[c.id]=store[c.id]||{})[i.dataset.k]=i.value;}); save();
+    const v={}; app.querySelectorAll('input[data-k]').forEach(i=>{if(i.dataset.est){const x=estP(i.value); v[i.dataset.k]=x.e; v[PARES[i.dataset.k]]=x.m; if(store[c.id]) delete store[c.id][PARES[i.dataset.k]];} else v[i.dataset.k]=i.dataset.txt?i.value:P(i.value); (store[c.id]=store[c.id]||{})[i.dataset.k]=i.value;}); save();
     const out=c.c(v);
     document.getElementById('res').innerHTML=out.map(([k,n,u,d,hl])=>`<div class="row${hl?' hl':''}"><span class="k">${k}</span><span class="v">${typeof n==='string'?n:F(n,d??2)}<span class="u">${u}</span></span></div>`).join('');
     app._txt=c.titulo+'\n'+c.f.map(([k,lab])=>`${lab}: ${v[k]}`.replace('.',',')).join('\n')+'\n—\n'+out.map(([k,n,u,d])=>`${k}: ${typeof n==='string'?n:F(n,d??2)} ${u}`).join('\n');
@@ -205,6 +214,7 @@ function show(id){
   app.querySelectorAll('input').forEach(i=>{i.addEventListener('input',run);i.addEventListener('focus',()=>i.select())});
   document.getElementById('cp').onclick=async()=>{try{await navigator.clipboard.writeText(app._txt);toast('Copiado')}catch(e){toast('Não foi possível copiar')}};
   document.getElementById('rs').onclick=()=>{delete store[c.id];save();show(c.id)};
+  ligaMais();
   run();
 }
 
@@ -492,10 +502,8 @@ function drawCtl(){
     <label>Toneladas<input id="f_t" inputmode="decimal" value="${n(v.t)}"></label>
     <label>Temp. chegada (°C)<input id="f_temp" inputmode="decimal" value="${n(v.temp)}"></label>
     <label>Faixa<select id="f_faixa">${['LD','LE','Eixo','Ambas'].map(o=>`<option ${o===v.faixa?'selected':''}>${o}</option>`).join('')}</select></label>
-    <label>Estaca início<input id="f_ei" inputmode="decimal" value="${n(v.ei)}"></label>
-    <label>+ metros<input id="f_mi" inputmode="decimal" value="${n(v.mi)}"></label>
-    <label>Estaca fim (ao terminar)<input id="f_ef" inputmode="decimal" value="${n(v.ef)}"></label>
-    <label>+ metros<input id="f_mf" inputmode="decimal" value="${n(v.mf)}"></label>
+    ${estInput('id="f_ei"',estTxt(n(v.ei),n(v.mi)),'Estaca início')}
+    ${estInput('id="f_ef"',estTxt(n(v.ef),n(v.mf)),'Estaca onde a massa parou')}
     <label>Largura (m)<input id="f_B" inputmode="decimal" value="${n(v.B)}"></label>
     <label>Esp. medida (cm) — opc.<input id="f_em" inputmode="decimal" value="${n(v.em)}"></label>
     <label class="full">Observação<input id="f_obs" value="${esc(v.obs)}" placeholder="ex.: segregação, chuva, parada da vibro"></label>
@@ -536,7 +544,7 @@ function drawCtl(){
   </div>`;
 
   const g=id=>document.getElementById(id);
-  const read=()=>({placa:g('f_placa').value.trim().toUpperCase().replace(/\s+/g,''),nota:g('f_nota').value.trim(),t:P(g('f_t').value),temp:P(g('f_temp').value),faixa:g('f_faixa').value,ei:P(g('f_ei').value),mi:P(g('f_mi').value)||0,ef:P(g('f_ef').value),mf:P(g('f_mf').value)||0,B:P(g('f_B').value),em:P(g('f_em').value),obs:g('f_obs').value.trim()});
+  const read=()=>({placa:g('f_placa').value.trim().toUpperCase().replace(/\s+/g,''),nota:g('f_nota').value.trim(),t:P(g('f_t').value),temp:P(g('f_temp').value),faixa:g('f_faixa').value,ei:estP(g('f_ei').value).e,mi:estP(g('f_ei').value).m||0,ef:estP(g('f_ef').value).e,mf:estP(g('f_ef').value).m||0,B:P(g('f_B').value),em:P(g('f_em').value),obs:g('f_obs').value.trim()});
   const prev=()=>{const r=read(); if(!Number.isFinite(r.t)||!Number.isFinite(r.ei)){g('prev').innerHTML='Informe toneladas e estaca de início para ver quanto a carga rende.';return;}
     const k=calcCarga(r);
     let h=`Rende <b>${F(k.Lprev,1)} m</b> a ${F(cfg.e,1)} cm → termina na estaca <b>${estFmt(k.pfPrev,cfg.de)}</b>. Mesa da vibro ≈ <b>${F(cfg.e*(1+cfg.emp/100),1)} cm</b> solto.`;
@@ -544,6 +552,7 @@ function drawCtl(){
     if(Number.isFinite(r.temp)) h+=`<br>Temperatura ${k.tOk?'<span class="badge ok">dentro</span>':'<span class="badge bad">fora</span>'} (${cfg.tmin}–${cfg.tmax} °C)`;
     g('prev').innerHTML=h;};
   app.querySelectorAll('#frm input,#frm select').forEach(i=>{i.addEventListener('input',prev);i.addEventListener('focus',()=>i.select&&i.select())});
+  ligaMais();
   prev();
   g('day').onchange=e=>{ctlDay=e.target.value;editId=null;drawCtl()};
   g('sv').onclick=()=>{const r=read(); if(!Number.isFinite(r.t)||r.t<=0){toast('Informe as toneladas');return;} if(!Number.isFinite(r.ei)){toast('Informe a estaca de início');return;}
